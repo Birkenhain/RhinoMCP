@@ -29,6 +29,13 @@ public class RouterToolGenerator : IIncrementalGenerator
     private const string OpenObjectType =
         "global::System.Collections.Generic.Dictionary<string, global::System.Text.Json.JsonElement>?";
 
+    // Router-side CLR type for a non-passthrough ARRAY parameter (e.g. WireSpec[],
+    // SliderSpec[]). Maps to a JSON schema of `type: array` so MCP clients forward a
+    // real JSON array — not the `type: object` that OpenObjectType would publish. Each
+    // element round-trips through its raw JSON text; the plugin deserialises its end.
+    private const string OpenArrayType =
+        "global::System.Text.Json.JsonElement[]?";
+
     private static readonly HashSet<string> PassThroughTypes = new()
     {
         "string", "string?",
@@ -139,9 +146,12 @@ public class RouterToolGenerator : IIncrementalGenerator
         // Normalise whitespace inside the syntactic type. Arrays/nullables come through
         // as `string?`, `string[]`, `double?` etc.
         var t = typeText.Replace(" ", "");
-        return PassThroughTypes.Contains(t)
-            ? t
-            : OpenObjectType;
+        if (PassThroughTypes.Contains(t)) return t;
+        // Complex (non-primitive) arrays — e.g. WireSpec[], SliderSpec[], ComponentSpec[]
+        // — must publish as `type: array`, so route them to the open-array type instead
+        // of the open-object dictionary (which publishes `type: object`).
+        if (t.EndsWith("[]") || t.EndsWith("[]?")) return OpenArrayType;
+        return OpenObjectType;
     }
 
     private static void EmitProxy(StringBuilder sb, ToolInfo tool)
@@ -194,6 +204,18 @@ public class RouterToolGenerator : IIncrementalGenerator
                 sb.AppendLine($"            var __obj_{p.Name} = new global::System.Text.Json.Nodes.JsonObject();");
                 sb.AppendLine($"            foreach (var __kv in {p.Name}) __obj_{p.Name}[__kv.Key] = global::System.Text.Json.Nodes.JsonNode.Parse(__kv.Value.GetRawText());");
                 sb.AppendLine($"            args[\"{p.Name}\"] = __obj_{p.Name};");
+                sb.AppendLine("        }");
+            }
+            else if (p.Type == OpenArrayType)
+            {
+                // Open array (complex element type, e.g. WireSpec[]) → rebuild a JsonArray
+                // from the elements so the plugin receives a real JSON array, not a
+                // stringified one. Each element round-trips through its raw JSON text.
+                sb.AppendLine($"        if ({p.Name} is not null)");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            var __arr_{p.Name} = new global::System.Text.Json.Nodes.JsonArray();");
+                sb.AppendLine($"            foreach (var __item in {p.Name}) __arr_{p.Name}.Add(global::System.Text.Json.Nodes.JsonNode.Parse(__item.GetRawText()));");
+                sb.AppendLine($"            args[\"{p.Name}\"] = __arr_{p.Name};");
                 sb.AppendLine("        }");
             }
             else if (p.Type.Contains("[]"))

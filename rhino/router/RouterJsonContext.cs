@@ -30,6 +30,7 @@ namespace RhMcp.Router;
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(JsonElement?))]
+[JsonSerializable(typeof(JsonElement[]))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 
 // Primitives used as tool param/return types. MCP's schema generation walks
